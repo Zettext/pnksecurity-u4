@@ -1,0 +1,221 @@
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import dotenv from 'dotenv';
+import { pool } from './db';
+import { requireAuth, AuthRequest } from './middleware/auth';
+
+dotenv.config();
+
+const app = express();
+app.use(helmet());
+app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' }));
+app.use(express.json());
+
+// Esquemas de validación de entrada (Zod)
+const registerSchema = z.object({
+  nombre: z.string().trim().min(2, 'Nombre muy corto').max(100),
+  email: z.string().trim().email('Correo inválido').max(150),
+  password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(72),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Correo inválido'),
+  password: z.string().min(1, 'Contraseña requerida'),
+});
+
+const pedidoSchema = z.object({
+  restaurante_id: z.number().int().positive(),
+  items: z
+    .array(
+      z.object({
+        item_id: z.number().int().positive(),
+        cantidad: z.number().int().min(1).max(20),
+      })
+    )
+    .min(1, 'El pedido debe incluir al menos un producto'),
+});
+
+// 1. Health check (verifica API + PostgreSQL)
+app.get('/api/health', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2. Registro de usuario
+app.post('/api/auth/register', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Datos inválidos', detalles: parsed.error.issues });
+      return;
+    }
+
+    const { nombre, email, password } = parsed.data;
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const result = await pool.query(
+      'INSERT INTO usuarios (nombre, email, password_hash) VALUES ($1, $2, $3) RETURNING id, nombre, email, rol',
+      [nombre, email.toLowerCase(), passwordHash]
+    );
+
+    res.status(201).json({ usuario: result.rows[0] });
+  } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'code' in err && (err as { code: string }).code === '23505') {
+      res.status(409).json({ error: 'El correo ya está registrado' });
+      return;
+    }
+    next(err);
+  }
+});
+
+// 3. Login
+app.post('/api/auth/login', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Credenciales con formato inválido' });
+      return;
+    }
+
+    const { email, password } = parsed.data;
+    const result = await pool.query(
+      'SELECT id, nombre, email, password_hash, rol FROM usuarios WHERE email = $1',
+      [email.toLowerCase()]
+    );
+
+    const user = result.rows[0];
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      res.status(401).json({ error: 'Correo o contraseña incorrectos' });
+      return;
+    }
+
+    const token = jwt.sign(
+      { id: user.id, email: user.email, rol: user.rol },
+      process.env.JWT_SECRET as string,
+      { expiresIn: '2h' }
+    );
+
+    res.json({
+      token,
+      usuario: { id: user.id, nombre: user.nombre, email: user.email, rol: user.rol },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4. Catálogo público de platos
+app.get('/api/items', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query(`
+      SELECT i.id, i.nombre, i.descripcion, i.precio, i.destacado, c.nombre AS categoria, c.restaurante_id
+      FROM items i
+      INNER JOIN categorias c ON i.categoria_id = c.id
+      WHERE i.visible = TRUE AND c.visible = TRUE
+      ORDER BY i.destacado DESC, i.id ASC
+    `);
+    res.json({ items: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5. Crear pedido (Ruta protegida + cálculo de precio en servidor)
+app.post('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const client = await pool.connect();
+  try {
+    const parsed = pedidoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Pedido inválido', detalles: parsed.error.issues });
+      return;
+    }
+
+    const { restaurante_id, items } = parsed.data;
+    const usuarioId = req.user!.id;
+
+    await client.query('BEGIN');
+
+    let total = 0;
+    const itemsConPrecio: { item_id: number; cantidad: number; precio_unitario: number }[] = [];
+
+    for (const item of items) {
+      const dbItem = await client.query(
+        'SELECT id, precio FROM items WHERE id = $1 AND visible = TRUE',
+        [item.item_id]
+      );
+      if (dbItem.rows.length === 0) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ error: `Producto ID ${item.item_id} no encontrado` });
+        return;
+      }
+      const precioUnitario = Number(dbItem.rows[0].precio);
+      total += precioUnitario * item.cantidad;
+      itemsConPrecio.push({ item_id: item.item_id, cantidad: item.cantidad, precio_unitario: precioUnitario });
+    }
+
+    const pedidoRes = await client.query(
+      'INSERT INTO pedidos (usuario_id, restaurante_id, total, estado) VALUES ($1, $2, $3, $4) RETURNING id, total, estado, creado_en',
+      [usuarioId, restaurante_id, total, 'pendiente']
+    );
+    const pedido = pedidoRes.rows[0];
+
+    for (const line of itemsConPrecio) {
+      await client.query(
+        'INSERT INTO pedido_items (pedido_id, item_id, cantidad, precio_unitario) VALUES ($1, $2, $3, $4)',
+        [pedido.id, line.item_id, line.cantidad, line.precio_unitario]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json({ pedido });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// 6. Consultar mis pedidos (Ruta protegida - solo ve los propios)
+app.get('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.id, p.total, p.estado, p.creado_en,
+              COALESCE(json_agg(json_build_object(
+                'item_id', pi.item_id,
+                'nombre', i.nombre,
+                'cantidad', pi.cantidad,
+                'precio_unitario', pi.precio_unitario
+              )) FILTER (WHERE pi.id IS NOT NULL), '[]') AS detalles
+       FROM pedidos p
+       LEFT JOIN pedido_items pi ON p.id = pi.pedido_id
+       LEFT JOIN items i ON pi.item_id = i.id
+       WHERE p.usuario_id = $1
+       GROUP BY p.id
+       ORDER BY p.creado_en DESC`,
+      [req.user!.id]
+    );
+    res.json({ pedidos: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Manejador global de errores (no expone stack traces al cliente)
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('[ERROR API]', err.message);
+  res.status(500).json({ error: 'Error interno del servidor' });
+});
+
+const PORT = Number(process.env.PORT || 3000);
+app.listen(PORT, () => {
+  console.log(`API PNKSecurity corriendo en http://localhost:${PORT}`);
+});

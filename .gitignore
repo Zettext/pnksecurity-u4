@@ -1,0 +1,12 @@
+# Dependencias y compilados
+node_modules/
+dist/
+
+# Secretos y claves (NUNCA subir a Git)
+.env
+*.pem
+*.key
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
