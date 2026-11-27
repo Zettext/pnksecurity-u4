@@ -10,7 +10,7 @@ import { requireAuth, AuthRequest } from './middleware/auth';
 
 dotenv.config();
 
-const app = express();
+export const app = express();
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' }));
 app.use(express.json());
@@ -239,6 +239,8 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const PORT = Number(process.env.PORT || 3000);
-app.listen(PORT, () => {
-  console.log(`API PNKSecurity corriendo en http://localhost:${PORT}`);
-});
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`API PNKSecurity corriendo en http://localhost:${PORT}`);
+  });
+}
