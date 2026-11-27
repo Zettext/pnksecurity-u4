@@ -15,9 +15,10 @@ app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' }));
 app.use(express.json());
 
-// Esquemas de validación de entrada (Zod)
+const sanitizeString = (val: string) => val.replace(/[<>]/g, '').trim();
+
 const registerSchema = z.object({
-  nombre: z.string().trim().min(2, 'Nombre muy corto').max(100),
+  nombre: z.string().transform(sanitizeString).pipe(z.string().min(2, 'Nombre muy corto').max(100)),
   email: z.string().trim().email('Correo inválido').max(150),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(72),
 });
@@ -39,7 +40,6 @@ const pedidoSchema = z.object({
     .min(1, 'El pedido debe incluir al menos un producto'),
 });
 
-// 1. Health check (verifica API + PostgreSQL)
 app.get('/api/health', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     await pool.query('SELECT 1');
@@ -49,7 +49,21 @@ app.get('/api/health', async (_req: Request, res: Response, next: NextFunction) 
   }
 });
 
-// 2. Registro de usuario
+app.get('/api/restaurantes', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query(`
+      SELECT r.id, r.nombre, r.fono, r.email, r.foto,
+             d.calle, d.numero, d.comuna, d.region
+      FROM restaurantes r
+      INNER JOIN direcciones d ON r.direccion_id = d.id
+      ORDER BY r.id ASC
+    `);
+    res.json({ restaurantes: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post('/api/auth/register', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = registerSchema.safeParse(req.body);
@@ -76,7 +90,6 @@ app.post('/api/auth/register', async (req: Request, res: Response, next: NextFun
   }
 });
 
-// 3. Login
 app.post('/api/auth/login', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = loginSchema.safeParse(req.body);
@@ -112,23 +125,35 @@ app.post('/api/auth/login', async (req: Request, res: Response, next: NextFuncti
   }
 });
 
-// 4. Catálogo público de platos
-app.get('/api/items', async (_req: Request, res: Response, next: NextFunction) => {
+app.get('/api/items', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await pool.query(`
-      SELECT i.id, i.nombre, i.descripcion, i.precio, i.destacado, c.nombre AS categoria, c.restaurante_id
+    const restIdParam = req.query.restaurante_id;
+    let query = `
+      SELECT i.id, i.nombre, i.descripcion, i.precio, i.foto, i.destacado, c.nombre AS categoria, c.restaurante_id
       FROM items i
       INNER JOIN categorias c ON i.categoria_id = c.id
       WHERE i.visible = TRUE AND c.visible = TRUE
-      ORDER BY i.destacado DESC, i.id ASC
-    `);
+    `;
+    const params: number[] = [];
+
+    if (restIdParam !== undefined) {
+      const restId = Number(restIdParam);
+      if (!Number.isInteger(restId) || restId <= 0) {
+        res.status(400).json({ error: 'restaurante_id inválido' });
+        return;
+      }
+      query += ' AND c.restaurante_id = $1';
+      params.push(restId);
+    }
+
+    query += ' ORDER BY i.destacado DESC, i.id ASC';
+    const result = await pool.query(query, params);
     res.json({ items: result.rows });
   } catch (err) {
     next(err);
   }
 });
 
-// 5. Crear pedido (Ruta protegida + cálculo de precio en servidor)
 app.post('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   const client = await pool.connect();
   try {
@@ -184,7 +209,6 @@ app.post('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, ne
   }
 });
 
-// 6. Consultar mis pedidos (Ruta protegida - solo ve los propios)
 app.get('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const result = await pool.query(
@@ -209,7 +233,6 @@ app.get('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, nex
   }
 });
 
-// Manejador global de errores (no expone stack traces al cliente)
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[ERROR API]', err.message);
   res.status(500).json({ error: 'Error interno del servidor' });

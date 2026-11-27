@@ -37,6 +37,7 @@ CREATE TABLE items (
     nombre VARCHAR(120) NOT NULL,
     descripcion TEXT,
     precio INT NOT NULL CHECK (precio > 0),
+    foto VARCHAR(255),
     visible BOOLEAN NOT NULL DEFAULT TRUE,
     destacado BOOLEAN NOT NULL DEFAULT FALSE
 );

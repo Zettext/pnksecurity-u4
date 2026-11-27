@@ -1,3 +1,4 @@
+SET client_encoding = 'UTF8';
 INSERT INTO direcciones (calle, numero, comuna, region)
 VALUES ('Av. Francisco de Aguirre', '389', 'La Serena', 'Coquimbo');
 

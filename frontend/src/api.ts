@@ -1,4 +1,4 @@
-import type { Item, Pedido, Usuario } from './types';
+import type { Item, Pedido, Restaurante, Usuario } from './types';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
@@ -18,8 +18,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export function getItems(): Promise<{ items: Item[] }> {
-  return request('/api/items');
+export function getRestaurantes(): Promise<{ restaurantes: Restaurante[] }> {
+  return request('/api/restaurantes');
+}
+
+export function getItems(restauranteId?: number): Promise<{ items: Item[] }> {
+  const qs = restauranteId ? `?restaurante_id=${restauranteId}` : '';
+  return request(`/api/items${qs}`);
 }
 
 export function registerUser(nombre: string, email: string, password: string): Promise<{ usuario: Usuario }> {
