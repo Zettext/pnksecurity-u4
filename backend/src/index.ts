@@ -155,13 +155,14 @@ app.get('/api/items', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 app.post('/api/pedidos', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const parsed = pedidoSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Pedido inválido', detalles: parsed.error.issues });
+    return;
+  }
+
   const client = await pool.connect();
   try {
-    const parsed = pedidoSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Pedido inválido', detalles: parsed.error.issues });
-      return;
-    }
 
     const { restaurante_id, items } = parsed.data;
     const usuarioId = req.user!.id;
