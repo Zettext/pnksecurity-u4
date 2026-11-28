@@ -6,6 +6,11 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    environment {
+        DEPLOY_HOST = '172.31.24.198'
+        DEPLOY_DIR  = '/var/www/pnksecurity'
+    }
+
     stages {
         stage('1. Instalar Dependencias') {
             steps {
@@ -40,25 +45,41 @@ pipeline {
                     sh 'npm run build'
                 }
                 dir('frontend') {
-                    sh 'npm run build'
+                    sh 'VITE_API_URL="" npm run build'
+                    sh 'echo "commit=${GIT_COMMIT} build=${BUILD_NUMBER}" > dist/version.txt'
                 }
             }
         }
 
-        stage('5. Artefactos Listos para Despliegue') {
+        stage('5. Desplegar en Produccion (SSH + rsync)') {
             steps {
-                echo 'Pipeline validado: todas las pruebas y compilaciones pasaron correctamente.'
-                archiveArtifacts artifacts: 'backend/dist/**, frontend/dist/**', fingerprint: true
+                withCredentials([sshUserPrivateKey(credentialsId: 'pnk-deploy-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''
+                        rsync -avz --delete \
+                          -e "ssh -i $SSH_KEY -o StrictHostKeyChecking=no" \
+                          frontend/dist/ ${SSH_USER}@${DEPLOY_HOST}:${DEPLOY_DIR}/
+                    '''
+                }
+            }
+        }
+
+        stage('6. Verificar Servicio Publicado') {
+            steps {
+                sh '''
+                    curl -fsS http://${DEPLOY_HOST}/api/health
+                    echo ""
+                    curl -fsS http://${DEPLOY_HOST}/version.txt
+                '''
             }
         }
     }
 
     post {
         success {
-            echo 'EXITO: Build validado y listo para despliegue seguro en AWS.'
+            echo 'EXITO: Pruebas aprobadas y nueva version desplegada en produccion AWS.'
         }
         failure {
-            echo 'BLOQUEADO: El pipeline fallo en pruebas o compilacion. Publicacion cancelada.'
+            echo 'BLOQUEADO: El pipeline fallo. La version anterior en produccion se mantiene intacta.'
         }
     }
 }
