@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeText, sanitizeEmail, validateAuthForm } from './validation';
+import {
+  sanitizeText,
+  sanitizeEmail,
+  validateAuthForm,
+  validateComentarioForm,
+} from './validation';
 
 describe('Sanitización y Validación Frontend', () => {
   it('elimina etiquetas HTML/script y espacios extra en texto', () => {
@@ -32,5 +37,16 @@ describe('Sanitización y Validación Frontend', () => {
     expect(res.valid).toBe(true);
     expect(res.sanitized.nombre).toBe('Javier Sánchez');
     expect(res.sanitized.email).toBe('javier@inacap.cl');
+  });
+
+  it('rechaza comentario con estrellas fuera de rango o texto muy corto', () => {
+    expect(validateComentarioForm(0, 'Muy rico todo').valid).toBe(false);
+    expect(validateComentarioForm(5, 'ok').valid).toBe(false);
+  });
+
+  it('sanitiza etiquetas HTML y acepta un comentario válido', () => {
+    const res = validateComentarioForm(5, '  <b>Muy buena</b> la chorrillana  ');
+    expect(res.valid).toBe(true);
+    expect(res.sanitized).toBe('Muy buena la chorrillana');
   });
 });

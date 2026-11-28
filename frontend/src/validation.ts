@@ -56,3 +56,17 @@ export function validateAuthForm(
     sanitized: { nombre, email, password },
   };
 }
+
+export function validateComentarioForm(calificacion: number, rawComentario: string) {
+  const comentario = sanitizeText(rawComentario);
+  if (!Number.isInteger(calificacion) || calificacion < 1 || calificacion > 5) {
+    return { valid: false, error: 'Selecciona una calificación entre 1 y 5 estrellas.', sanitized: comentario };
+  }
+  if (comentario.length < 5) {
+    return { valid: false, error: 'El comentario debe tener al menos 5 caracteres.', sanitized: comentario };
+  }
+  if (comentario.length > 300) {
+    return { valid: false, error: 'El comentario no puede superar los 300 caracteres.', sanitized: comentario };
+  }
+  return { valid: true, error: undefined, sanitized: comentario };
+}

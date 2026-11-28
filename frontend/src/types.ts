@@ -42,8 +42,22 @@ export interface PedidoDetalle {
 
 export interface Pedido {
   id: number;
+  restaurante_id: number;
+  restaurante_nombre: string;
   total: number;
   estado: 'pendiente' | 'confirmado' | 'cancelado';
   creado_en: string;
   detalles: PedidoDetalle[];
+}
+
+export interface Comentario {
+  id: number;
+  restaurante_id: number;
+  usuario_id: number;
+  usuario_nombre: string;
+  calificacion: number;
+  comentario: string;
+  creado_en: string;
+  pedido_id?: number | null;
+  items_pedidos?: string[];
 }

@@ -1,4 +1,4 @@
-import type { Item, Pedido, Restaurante, Usuario } from './types';
+import type { Comentario, Item, Pedido, Restaurante, Usuario } from './types';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
@@ -25,6 +25,39 @@ export function getRestaurantes(): Promise<{ restaurantes: Restaurante[] }> {
 export function getItems(restauranteId?: number): Promise<{ items: Item[] }> {
   const qs = restauranteId ? `?restaurante_id=${restauranteId}` : '';
   return request(`/api/items${qs}`);
+}
+
+export function getComentarios(
+  restauranteId: number
+): Promise<{ comentarios: Comentario[]; promedio: number; total: number }> {
+  return request(`/api/restaurantes/${restauranteId}/comentarios`);
+}
+
+export function getPuedeComentar(
+  token: string,
+  restauranteId: number
+): Promise<{ puedeComentar: boolean }> {
+  return request(`/api/restaurantes/${restauranteId}/puede-comentar`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function crearComentario(
+  token: string,
+  restauranteId: number,
+  calificacion: number,
+  comentario: string,
+  pedidoId?: number
+): Promise<{ comentario: Comentario }> {
+  return request(`/api/restaurantes/${restauranteId}/comentarios`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      calificacion,
+      comentario,
+      ...(pedidoId ? { pedido_id: pedidoId } : {}),
+    }),
+  });
 }
 
 export function registerUser(nombre: string, email: string, password: string): Promise<{ usuario: Usuario }> {

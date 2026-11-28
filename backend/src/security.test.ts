@@ -46,4 +46,24 @@ describe('Controles de Seguridad API PNKSecurity', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Pedido inválido');
   });
+
+  it('bloquea publicación de comentario sin token (401)', async () => {
+    const res = await request(app)
+      .post('/api/restaurantes/1/comentarios')
+      .send({ calificacion: 5, comentario: 'Excelente atención' });
+    expect(res.status).toBe(401);
+  });
+
+  it('rechaza comentario con calificación inválida o texto muy corto usando Zod (400)', async () => {
+    const tokenValido = jwt.sign(
+      { id: 1, email: 'test@inacap.cl', rol: 'cliente' },
+      process.env.JWT_SECRET as string
+    );
+    const res = await request(app)
+      .post('/api/restaurantes/1/comentarios')
+      .set('Authorization', `Bearer ${tokenValido}`)
+      .send({ calificacion: 6, comentario: 'ok' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Comentario inválido');
+  });
 });

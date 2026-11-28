@@ -21,6 +21,8 @@ import {
 } from './api';
 import { validateAuthForm, type AuthFieldErrors } from './validation';
 import type { CartItem, Item, Pedido, Restaurante, Usuario } from './types';
+import ComentariosRestaurante from './ComentariosRestaurante';
+import CalificarPedido from './CalificarPedido';
 
 const FALLBACK_IMG =
   'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&q=80';
@@ -445,7 +447,7 @@ export default function App() {
                         transition={{ delay: idx * 0.05 }}
                         className="bg-[#FFFDF9] border border-[#E5DACB] rounded-2xl overflow-hidden flex flex-col sm:flex-row hover:border-[#C9B69E] hover:shadow-xs transition"
                       >
-                        <div className="sm:w-40 h-44 sm:h-auto shrink-0 bg-[#EFE7DC]">
+                        <div className="w-full sm:w-44 h-44 shrink-0 bg-[#EFE7DC]">
                           <img
                             src={item.foto || FALLBACK_IMG}
                             alt={item.nombre}
@@ -491,6 +493,7 @@ export default function App() {
                     ))}
                   </div>
                 )}
+                <ComentariosRestaurante restauranteId={restauranteActivo.id} token={token} usuario={usuario} refreshSignal={mensajeOk} />
               </section>
 
               <aside className="bg-[#FFFDF9] border border-[#E5DACB] rounded-2xl p-6 sticky top-24 shadow-xs">
@@ -751,16 +754,29 @@ export default function App() {
                       className="bg-[#FFFDF9] border border-[#E5DACB] rounded-2xl p-6 shadow-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-dashed border-[#E5DACB]">
-                        <span className="font-serif text-lg font-bold text-[#8C3B2B]">
-                          Pedido #{p.id}
-                        </span>
+                        <div>
+                          <span className="font-serif text-lg font-bold text-[#8C3B2B]">
+                            Pedido #{p.id}
+                          </span>
+                          {p.restaurante_nombre && (
+                            <p className="text-xs font-medium text-[#5C4E43] mt-0.5">
+                              {p.restaurante_nombre}
+                            </p>
+                          )}
+                        </div>
                         <span className="text-xs px-3 py-1 rounded-full bg-[#F3ECE2] text-[#5C4E43] font-medium uppercase tracking-wider">
                           {p.estado}
                         </span>
                         <span className="text-xs text-[#7A6A5D]">
                           {new Date(p.creado_en).toLocaleString('es-CL')}
                         </span>
-                      </div>
+                                            <CalificarPedido
+                        pedidoId={p.id}
+                        restauranteId={p.restaurante_id}
+                        restauranteNombre={p.restaurante_nombre || 'el restaurante'}
+                        token={token}
+                      />
+                    </div>
                       <ul className="text-sm text-[#4A3F37] space-y-1.5 mb-4">
                         {p.detalles.map((d) => (
                           <li key={d.item_id} className="flex justify-between">
