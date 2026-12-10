@@ -807,7 +807,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-[#E5DACB] bg-[#FFFDF9] py-5 text-center text-xs text-[#7A6A5D]">
-        PNK Gastronomía · Plataforma de Cartas Digitales · La Serena, Chile
+        PNK Gastronomía · Plataforma de Cartas Digitales · CQBO
       </footer>
     </div>
   );
